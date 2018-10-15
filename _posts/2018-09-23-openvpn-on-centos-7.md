@@ -176,13 +176,13 @@ explicit-exit-notify 1
 1. 如果使用了硬件的防火墙或者云上的安全组等，首先需要修改配置以允许访问 UDP:1194 端口
 1. 在服务器上还需要使用 iptables 或者 firewalld 来设置防火墙
 1. 编辑 /etc/sysctl.conf 增加 net.ipv4.ip_forward=1 配置
-  1. sudo bash -c 'echo net.ipv4.ip_forward=1 >> /etc/sysctl.conf'
-  1. sudo sysctl -p  # 使上面的修改生效
+  1. ```sudo bash -c 'echo net.ipv4.ip_forward=1 >> /etc/sysctl.conf'```
+  1. ```sudo sysctl -p  # 使上面的修改生效```
 
 ```bash
 # 使用 iptables 配置防火墙
 $ sudo -s  # 如果已经切换到 root 用户，就不需要执行这个命令了
-$ yum install -y iptables
+$ yum install -y iptables iptables-services
 $ iptables -A INPUT -p udp --dport 1194 -i eth0 -j ACCEPT
 $ iptables -t nat -A POSTROUTING -s 10.8.0.0/24 -o eth0 -j MASQUERADE
 # 如果上面的命令没有作用的话，可以试试下面的命令
