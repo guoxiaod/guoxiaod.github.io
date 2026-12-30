@@ -4,130 +4,348 @@ layout: default
 permalink: /rakazo/11-production.html
 ---
 
-# 第 11 课：生产部署、可观测性、成本与综合实践
+# **第十一课：生产部署、可观测性与综合架构实践**
 
 [上一篇：第 10 课](/rakazo/10-modular-monorepo.html) | [课程目录](/rakazo/)
 
 > 源码版本：[`74b5350a`](https://github.com/elie222/rakazo/tree/74b5350a1f6db16e5d8b495fa7d510e21c377929)。建议学习：120 分钟。流程图和代码摘录省略部分异常/权限分支；实验用于独立测试环境。
 
-**学习目标**：串联前十课，把 Agent 架构变成一个可部署、可监控、可恢复的生产服务。
+前面十课已经了解了代码是如何运行的。
 
-## 1. 生产拓扑
+最后一课我们研究 Rakazo 如何作为一个真正的生产服务运行，以及你该如何利用这些设计开发自己的 Agent 平台。
+
+## **11.1 生产部署架构**
+
+**Web / Desktop / Mobile**
+
+HTTPS Edge / Ingress
+
+Web Server / Proxy
+
+**API Deployment**
+
+**Worker Deployment**
+
+PostgreSQL
+
+数据、Jobs、Leases、Notify
+
+Object Storage
+
+文件、Artifacts、工作环境
+
+API 和 Worker 共同访问的外部提供者
+
+Model API
+
+Boat Sandbox
+
+MCP Server
+
+架构的重要特点是：
+
+**PostgreSQL 同时承担业务数据库、任务队列、并发协调、租约和实时通知等职责。**
+
+核心系统不要求必须另外运行 Redis、Kafka、RabbitMQ 等服务。
+
+对于早期创业产品，这能极大降低基础设施的部署和运维复杂度。
+
+## **11.2 Rakazo 官方部署源码及文档**
+
+| 路径                                                                                                                                                    | 职责              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| [infra/compose/docker-compose.yml](https://github.com/elie222/rakazo/blob/74b5350a/infra/compose/docker-compose.yml?utm_source=chatgpt.com)           | Compose 部署      |
+| [infra/compose/docker-compose.prod.yml](https://github.com/elie222/rakazo/blob/74b5350a/infra/compose/docker-compose.prod.yml?utm_source=chatgpt.com) | 生产 Compose 配置   |
+| [docs/self-host-split.md](https://github.com/elie222/rakazo/blob/74b5350a/docs/self-host-split.md?utm_source=chatgpt.com)                             | 独立服务部署          |
+| [docs/self-host-kubernetes.md](https://github.com/elie222/rakazo/blob/74b5350a/docs/self-host-kubernetes.md?utm_source=chatgpt.com)                   | k3s 部署          |
+| [docs/examples/kubernetes](https://github.com/elie222/rakazo/tree/74b5350a/docs/examples/kubernetes?utm_source=chatgpt.com)                           | Kubernetes 配置示例 |
+| [apps/api/src/index.ts](https://github.com/elie222/rakazo/blob/74b5350a/apps/api/src/index.ts?utm_source=chatgpt.com)                                 | API 启动入口        |
+| [apps/worker/src/index.ts](https://github.com/elie222/rakazo/blob/74b5350a/apps/worker/src/index.ts?utm_source=chatgpt.com)                           | Worker 启动入口     |
+
+值得注意的是，仓库中已经有 k3s 部署指南，不需要完全从零编写所有部署配置。
+
+不过它的 Kubernetes 示例针对单节点专用集群，并不是高可用、多节点的通用生产方案。
+
+## **11.3 API、Worker 是否必须同时扩容？**
+
+不一定。
+
+| 服务               | 扩容依据                      |
+| ---------------- | ------------------------- |
+| Web Server       | HTTP 并发、静态资源访问            |
+| API              | 聊天请求数量、长连接、直接启动的 Run      |
+| Worker           | Routine 数量、后台任务量、Run 恢复工作 |
+| PostgreSQL       | 查询、事务、连接数、存储与 I/O         |
+| Sandbox Provider | 同时使用 Computer 的任务数量       |
+
+注意之前第二课和第六课讲过的架构：API 本身也可以执行用户聊天 Run，Worker 则主要负责调度、恢复和其他后台工作。
+
+因此，不能简单地认为只有 Worker 才需要模型 API 的访问权限。
+
+## **11.4 重要的生产配置**
+
+参考：[docs/self-host-configuration.md](https://github.com/elie222/rakazo/blob/74b5350a/docs/self-host-configuration.md?utm_source=chatgpt.com)。
+
+| 环境变量                          | 用途                 |
+| ----------------------------- | ------------------ |
+| `DATABASE_URL`                | 应用运行数据库连接          |
+| `DATABASE_MIGRATION_URL`      | 数据库迁移账号            |
+| `ENCRYPTION_KEY`              | 凭证及内容加密相关密钥        |
+| `ENCRYPTION_MASTER_KEYS`      | 多版本主密钥配置           |
+| `OBJECT_STORAGE_BUCKET`       | 对象存储               |
+| `DATA_DIR`                    | 本地数据或缓存、暂存目录       |
+| `GRAPHILE_WORKER_CONCURRENCY` | Graphile 交互工作池并发配置 |
+| `ROUTINE_SANDBOX_IDLE_MS`     | Routine 沙箱空闲期限     |
+| `LOG_LEVEL`                   | 日志级别               |
+| `SIGNUPS_ENABLED`             | 公开注册开关             |
+
+多实例部署时，尤其需要注意 API 与 Worker 使用兼容的加密配置、存储配置和 Provider 配置。
+
+否则可能出现 API 创建的内容，Worker 却无法读取或解密的问题。
+
+## **11.5 健康检查**
+
+源码：
+
+- [apps/api/src/http/health.ts](https://github.com/elie222/rakazo/blob/74b5350a/apps/api/src/http/health.ts?utm_source=chatgpt.com)
+- [apps/worker/src/health.ts](https://github.com/elie222/rakazo/blob/74b5350a/apps/worker/src/health.ts?utm_source=chatgpt.com)
+
+API 的健康检查分为：
+
+| 接口                 | 职责                |
+| ------------------ | ----------------- |
+| `/health`          | Liveness，进程是否存活   |
+| `/ready`           | Readiness，服务是否准备好 |
+| `/internal/health` | 受控的内部诊断信息         |
+
+Worker 不必对外开放一个 HTTP 服务。它通过健康状态文件记录 heartbeat、Reconciler 执行情况和 Job Host 状态。
+
+在 k3s 中，应当区分：
+
+- 进程是否需要重启。
+- 服务是否应该接收新的流量。
+- 数据库是否发生短暂不可用。
+
+不能数据库稍微出现抖动，就让所有 Pod 反复重启。
+
+## **11.6 如何定位 Agent 执行慢的问题？**
+
+Rakazo 的日志和监控文档：
+
+[docs/self-host-observability.md](https://github.com/elie222/rakazo/blob/74b5350a/docs/self-host-observability.md?utm_source=chatgpt.com)
+
+假设用户发了一条消息，15 秒后 Agent 才开始显示结果。
+
+我们需要将耗时拆开。
+
+## **一次 Agent Run 的延迟拆解**
+
+以下时间仅为用于性能分析的模拟值，不是 Rakazo 实测结果。
+
+API及认证
+
+0.3s
+
+Run认领
+
+0.2s
+
+准备上下文
+
+1.2s
+
+第一次模型响应
+
+2.8s
+
+沙箱启动
+
+5.5s
+
+工具执行
+
+2.2s
+
+最终模型响应
+
+2.4s
+
+结果持久化
+
+0.4s
+
+总计
+
+# **15.0 秒**
+
+实际源码和日志中，有对应的观测事件：
+
+- `run.first_response`：首次可见响应。
+- `run.computer`：Run Attempt 的 Computer 使用情况。
+- `computer.requested`：第一次请求 Computer。
+- `computer.provisioned`：Computer 准备完成。
+- `sandbox.start`：实际沙箱启动请求。
+- `sandbox.wait`：等待 Sandbox 状态。
+- `computer.suspended`：休眠完成。
+- `routine.coalesced`：周期任务合并。
+- `run.queue_recovered`：恢复等待执行的 Run。
+
+如果你之前遇到 Hermes 启动需要十几秒的问题，这种分段分析能帮助你确定究竟是 Agent 进程、上下文加载、模型还是沙箱启动造成的。
+
+## **11.7 根据任务负载估算沙箱成本**
+
+为了进一步理解按需启动的意义，可以用下面的简化计算器估算总计算时间。
+
+## **Agent 沙箱计算量估算器**
+
+假设每月 30 天，用户全天独占沙箱作为对照。
+
+用户数量
+
+10,000
+
+每用户每天执行次数
+
+2
+
+使用沙箱的任务比例
+
+40%
+
+每次沙箱运行时长（含空闲）
+
+3 分钟
+
+全天保持运行
+
+## **7,200,000**
+
+沙箱小时/月
+
+按需启动
+
+## **12,000**
+
+沙箱小时/月
+
+全天运行按需运行
+
+计算时间减少
+
+# **99.83%**
+
+这只是理论计算量对比，不是 Boat 实际账单，也没有计入模型调用、存储、启动费、最低计费时间、并发复用和服务端常驻进程成本。
+
+但它能说明 Rakazo 将 Agent Engine 从 Sandbox 中解耦的价值。
+
+## **11.8 备份与恢复**
+
+源码文档：[docs/self-host-backups.md](https://github.com/elie222/rakazo/blob/74b5350a/docs/self-host-backups.md?utm_source=chatgpt.com)。
+
+至少需要考虑三部分：
+
+**数据库**
+
+用户、消息、任务和配置
+
+**文件存储**
+
+Artifacts 和沙箱工作环境
+
+**加密密钥**
+
+恢复凭证及加密内容
+
+只备份 PostgreSQL 是不完整的。
+
+尤其是丢失加密密钥后，即使数据库能够成功导入，也可能无法解密原来的用户内容和凭证。
+
+应当将密钥安全地独立保存，而不是让同一份被盗备份同时包含数据和解密密钥。
+
+## **11.9 最终综合实验：部署一个完整的测试环境**
+
+## **毕业实战检查清单**
+
+0/10
+
+在固定 commit 下启动 Rakazo 测试环境
+
+创建两个独立 Space 并验证权限
+
+配置模型 Provider 和 Sandbox Provider
+
+验证普通聊天及 Tool Calling
+
+创建每分钟运行的 Routine
+
+配置并调用一个测试 MCP Server
+
+关闭聊天客户端后观察 Run 是否继续
+
+停止 Worker 后验证任务恢复机制
+
+观察沙箱启动与空闲休眠
+
+备份数据库、文件和密钥并做恢复演练
+
+# **全部课程最终总结**
+
+学习完这 11 课之后，你应该能够从下面这张整体流程图理解 Rakazo 的核心架构。
 
 ```mermaid
 flowchart TD
-    C[Browser / Desktop / Mobile] --> Edge[HTTPS / Ingress]
-    Edge --> Web[Web / Reverse Proxy]
-    Web --> API[API replicas]
-    API --> D[(PostgreSQL)]
-    Worker[Worker replicas] --> D
-    D -. Notify / Leases .-> API
-    D -. Notify / Leases .-> Worker
-    API --> External[Models / MCP / Sandbox]
-    Worker --> External
-    API --> Store[Files and home storage]
-    Worker --> Store
+    U["用户 / 定时任务 / 外部事件"] --> A["认证与 Space 权限"]
+    A --> Q["创建持久化 Run"]
+    Q --> S["RunStarter 与执行租约"]
+    S --> C["上下文组装与记忆检索"]
+    C --> L["Pi Agent Loop"]
+    L --> D{"是否调用工具"}
+    D -->|是| T{"工具类型"}
+    T --> M["MCP / OpenAPI Connector"]
+    T --> B["按需启动 Sandbox"]
+    T --> N["内置业务工具"]
+    M --> R["Tool Result"]
+    B --> R
+    N --> R
+    R --> L
+    D -->|结束| F["Finalize Run"]
+    F --> P[("PostgreSQL 状态和事件")]
+    F --> V["记忆与文件保存"]
+    F --> Y["主动消息交付"]
+    P --> E["Realtime 同步"]
+    E --> W["Web / Mobile"]
+    Y --> W
+    J["Reconciler 与后台 Jobs"] -.-> Q
+    J -.-> Y
 ```
 
-API 与 Worker 均可能执行 Agent Run，所以需要一致的模型、Provider、加密及存储配置。PostgreSQL 兼任业务存储、Graphile Job、租约和通知；核心系统不强制独立消息代理。对实际云端大规模部署，仍需按 DB 连接、I/O、故障域和负载设计容量。
+## **Rakazo 最值得学习的十个架构设计**
 
-部署参考：
+| 设计                 | 解决的问题       | 对你的参考价值 |
+| ------------------ | ----------- | ------- |
+| Agent 与 Sandbox 分离 | 沙箱成本、进程启动延迟 | 极高      |
+| 持久化 Run Engine     | 中断与恢复       | 极高      |
+| Lazy Computer      | 按需分配计算资源    | 极高      |
+| Routine 调度系统       | 用户离线后的主动任务  | 极高      |
+| PostgreSQL RLS     | 多租户隔离       | 极高      |
+| Event + Cursor     | 前后端实时同步     | 高       |
+| 统一工具接口             | 接入大量外部能力    | 高       |
+| ExternalEffect     | 避免重复副作用     | 高       |
+| Reconciler         | 后台系统可靠性     | 极高      |
+| Monorepo 与模块约束     | 大型工程维护      | 高       |
 
-- [`infra/compose/docker-compose.yml`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/infra/compose/docker-compose.yml)、[`infra/compose/docker-compose.prod.yml`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/infra/compose/docker-compose.prod.yml)
-- [`docs/self-host.md`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/docs/self-host.md)、[`docs/self-host-split.md`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/docs/self-host-split.md)
-- [`docs/self-host-kubernetes.md`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/docs/self-host-kubernetes.md)、[`docs/examples/kubernetes/kustomization.yaml`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/docs/examples/kubernetes/kustomization.yaml)
-- [`docs/self-host-configuration.md`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/docs/self-host-configuration.md)
-- [`apps/api/src/index.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/apps/api/src/index.ts)、[`apps/worker/src/index.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/apps/worker/src/index.ts)
+如果你的最终目标是自主开发一个类似 Rakazo 的通用 AI Agent SaaS，我建议优先自己实现以下五个核心系统，而不是一开始就开发所有产品功能：
 
-Kubernetes 示例针对单节点专用 k3s 集群，不等于适用于任何现有集群的 HA Chart。不要直接应用到含已有数据的命名空间；多节点应重新设计共享存储、PostgreSQL、NetworkPolicy、故障转移和备份。
-
-## 2. 配置及容量
-
-| 变量 | 用途 |
-|---|---|
-| DATABASE_URL | 运行时登录 |
-| DATABASE_MIGRATION_URL | 迁移所有者登录，仅迁移 Job |
-| ENCRYPTION_KEY、ENCRYPTION_MASTER_KEYS | 加密相关密钥 |
-| OBJECT_STORAGE_BUCKET、DATA_DIR | 对象存储与本地数据 |
-| GRAPHILE_WORKER_CONCURRENCY | Graphile 交互工作池配置，不是 Agent 总并发数 |
-| ROUTINE_SANDBOX_IDLE_MS | 后台沙箱空闲 |
-| SIGNUPS_ENABLED | 公开注册控制 |
-| LOG_LEVEL | 结构化日志级别 |
-
-服务角色可以分别扩容：Web 依据入口流量、API 依据聊天和连接、Worker 依据后台 Job 与恢复、PostgreSQL 依据事务及 I/O、Sandbox 依据实际工具执行并发。模型请求配额和 Provider 的资源限制也要独立评估。
-
-## 3. 健康检查
-
-[`apps/api/src/http/health.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/apps/api/src/http/health.ts) 实现 /health（liveness）、/ready（数据库 readiness 等）、受控 /internal/health（诊断）。Worker 的 [`apps/worker/src/health.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/apps/worker/src/health.ts) 通过 heartbeat 文件反映 Reconciler 和 Job Host 健康。区分暂时数据库不可用与进程永久失效，避免所有 Pod 无限重启。
-
-## 4. 可观测性
-
-参考 [`docs/self-host-observability.md`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/docs/self-host-observability.md)。API/Worker 使用结构化日志。一次请求延迟至少可分解为：
-
-```text
-API / Auth → Run claim → Context preparation
-→ first model stream → tool wait/provision/exec
-→ next model stream → finalize → message delivery
+```
+1. 多租户 Run Engine
+2. Pi Agent 或其他 Agent Runtime
+3. Sandbox Provider 管理
+4. Routine 调度系统
+5. Event Stream 与消息同步
 ```
 
-重要日志/事件：run.first_response、run.computer、computer.requested、computer.provisioned、sandbox.start、sandbox.wait、computer.suspended、routine.coalesced、run.queue_recovered。
+上述五个系统稳定后，再逐步加入 Memory、MCP、Skills、团队权限、计费和其他业务能力。
 
-用 runId + attemptId 关联每次运行，区分 Run 延迟与 Provider 启动延迟；统计沙箱启动要区分 reuse/create/resume/recover，而统计 Run 应去重 runId。不要只看单一的 HTTP 最终响应时间。
+**说明：** 11 课是我为你的学习目标设计的课程体系，并不是 Rakazo 官方课程数量。第七至第十一课已基于固定 commit 的实际源码及仓库文档进行核对。为了将剩余课程集中呈现，部分源码使用了简化片段，流程图也省略了特殊分支。我没有实际启动项目或执行上述测试。
 
-## 5. 成本原则
-
-假设 10,000 个用户，每天 2 次任务，其中 40% 使用 Computer，每次实际运行含空闲 3 分钟，30 天：
-
-```text
-按需时长 = 10000 × 2 × 0.4 × 3 × 30 / 60
-         = 12,000 沙箱小时/月
-全天独占 = 10000 × 24 × 30
-         = 7,200,000 沙箱小时/月
-```
-
-只是理论计算时长差，不是任何 Provider 的实测费用，未计启动、最短计费、存储、共用资源、模型 Token 或控制面成本。真实定价和 SLA 要按供应商当前条款计算。架构重点是控制面和数据常驻，计算环境按需，并使用存储与 lease 实现可靠恢复。
-
-## 6. 备份与迁移
-
-参考 [`docs/self-host-backups.md`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/docs/self-host-backups.md)、[`docs/self-host-upgrading.md`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/docs/self-host-upgrading.md)。备份必须覆盖数据库、文件或远程对象、加密密钥；密钥独立保护。只恢复数据库不代表文件和 Secret 能正常读取。升级先备份、核对 release/migration、验证可恢复，再逐步部署。不要在生产库直接运行学习用的破坏性实验。
-
-## 7. 毕业实验清单
-
-- [ ] 基于固定 commit 搭建独立测试环境。
-- [ ] 创建两个隔离 Space，验证 Bot、MCP 及数据库身份。
-- [ ] 配置测试模型和 Sandbox Provider。
-- [ ] 完成普通聊天、工具调用及文件持久化。
-- [ ] 创建 Routine，确认用户离线仍能执行。
-- [ ] 关闭/恢复测试 Worker，观察持久 Run、重试、租约。
-- [ ] 模拟客户端断线，检查 cursor 恢复。
-- [ ] 观测启动、模型、上下文、工具各段耗时。
-- [ ] 使用无真实副作用工具验证失败与审批。
-- [ ] 完成独立备份恢复演练。
-
-## 8. 全课程执行链
-
-```mermaid
-flowchart TD
-    U[User / Routine / External event] --> Auth[Identity + Resource scope]
-    Auth --> Q[Persistent Run]
-    Q --> R[RunStarter / Lease / Attempt]
-    R --> P[Context + Memory + Tools]
-    P --> L[Pi Agent Loop]
-    L -->|Tool| T[Permission and Tool Host]
-    T --> M[MCP / Internal]
-    T --> S[Lazy Sandbox]
-    M --> L
-    S --> L
-    L -->|Finish| F[Finalize]
-    F --> D[(Messages / Events)]
-    F --> B[Memory / Files / Delivery]
-    D --> C[Realtime Client]
-    Rec[Recovery / Reconciler] -.-> Q
-    Rec -.-> B
-```
-
-架构复用顺序建议：多租户 Run Engine → Pi Runtime → Sandbox Provider → Routine 与恢复 → Event Stream；之后增加 Memory、MCP、Skill、团队及计费。对于任何参考实现，首先保证资源与租户权限、持久化进度及重试语义正确。
-
----
-
-[上一篇：第 10 课](/rakazo/10-modular-monorepo.html) | [课程目录](/rakazo/)
+学完这些课程，你就已经完成了 Rakazo 核心架构层面的第一轮源码学习，下一阶段更适合带着一个实际项目去修改、调试和验证代码。

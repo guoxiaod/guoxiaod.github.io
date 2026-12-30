@@ -4,121 +4,338 @@ layout: default
 permalink: /rakazo/10-modular-monorepo.html
 ---
 
-# 第 10 课：Monorepo、oRPC 与业务模块设计
+# **第十课：Monorepo、oRPC 与大型业务模块设计**
 
 [上一篇：第 9 课](/rakazo/09-multi-tenant-security.html) | [课程目录](/rakazo/) | [下一篇：第 11 课](/rakazo/11-production.html)
 
 > 源码版本：[`74b5350a`](https://github.com/elie222/rakazo/tree/74b5350a1f6db16e5d8b495fa7d510e21c377929)。建议学习：90 分钟。流程图和代码摘录省略部分异常/权限分支；实验用于独立测试环境。
 
-**学习目标**：理解大型工程为何按业务拆分又共享基础设施，如何处理跨业务调用、接口边界与循环依赖。
+这课与你最近提出的问题直接相关：
 
-## 1. 不是纯技术层，也不是每个业务一个微服务
+> 为什么 Rakazo 这么大的项目按业务划分目录？不同业务之间相互调用时，它是如何解决的？
 
-Rakazo 采用 pnpm workspace、Turborepo，分开应用入口（apps）与共享 Package（packages）。每个 Package 内又按领域组织模块。可以理解为偏模块化单体的共享代码架构，配合 API/Worker 等进程角色，而非强制每个模块远程调用。
+## **10.1 Rakazo Monorepo 整体结构**
 
-```mermaid
-flowchart TD
-    Clients[Web / Mobile / Desktop] --> RPC[oRPC Contract]
-    API[API] --> Core[Shared core]
-    Worker[Worker] --> Core
-    Core --> Contracts[Contracts]
-    RPC --> Contracts
-    API --> DB[DB repositories / RLS]
-    API --> Adapters[Run Engine / Providers]
-    Worker --> DB
-    Worker --> Adapters
-    Adapters --> Kit[adapter-kit]
-    Adapters --> DB
+源码：[docs/architecture.md](https://github.com/elie222/rakazo/blob/74b5350a/docs/architecture.md?utm_source=chatgpt.com)
+
+```
+rakazo/
+├── apps/
+│   ├── api/
+│   ├── worker/
+│   ├── web/
+│   ├── desktop/
+│   ├── mobile/
+│   └── cli/
+│
+├── packages/
+│   ├── contracts/
+│   ├── core/
+│   ├── db/
+│   ├── auth/
+│   ├── adapter-kit/
+│   ├── adapters/
+│   ├── memory/
+│   ├── logging/
+│   └── testkit/
+│
+├── infra/
+│   ├── compose/
+│   └── sandboxes/
+├── scripts/
+├── pnpm-workspace.yaml
+└── turbo.json
 ```
 
-方向示意，不代表每对 Package 都可直接依赖；以实际架构检查规则为准。
+Rakazo 并不是纯粹按技术层组织，也不是将每一个业务变成微服务。
 
-## 2. oRPC 是什么
+它更接近：
 
-Hono 实现 HTTP 与中间件，oRPC 暴露类型安全的远程过程，Zod 描述输入和输出。共享契约负责客户端与服务端的接口约束。不是为 Web、Mobile 各写一套不同的 DTO。
+**Monorepo + Modular Monolith + 按业务组织的模块 + Provider/Adapter 架构。**
 
-真实调用路线：列出 Bots。
+应用入口层
 
-1. [`packages/contracts/src/bots/bots-rpc.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/packages/contracts/src/bots/bots-rpc.ts) 定义 list: oc.output(z.array(ListedBotSchema))。
-2. [`apps/web/src/lib/query/rpc.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/apps/web/src/lib/query/rpc.ts) 使用 RPCLink 和 createORPCClient，携带认证及当前 Space 请求头。
-3. [`apps/api/src/http/rpc-route.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/apps/api/src/http/rpc-route.ts) 接收请求，Session 与 Actor。
-4. [`apps/api/src/routes/context.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/apps/api/src/routes/context.ts) 建立 authed 中间件、租户上下文。
-5. [`apps/api/src/routes/bots.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/apps/api/src/routes/bots.ts) 实现 authed.bots.list。
-6. [`packages/db/src/bots/bot-repository.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/packages/db/src/bots/bot-repository.ts) 查询数据库，返回符合契约的 DTO。
+Web / App
+
+API
+
+Worker
+
+共享业务包和服务端能力
+
+core
+
+db
+
+adapters
+
+auth
+
+memory
+
+adapter-kit
+
+**contracts**
+
+API 输入输出、Zod Schema、共享协议
+
+上图说明职责层次，不代表每个包之间都允许直接依赖。
+
+## **10.2 每个 Package 的职责**
+
+| Package       | 职责                                      |
+| ------------- | --------------------------------------- |
+| `contracts`   | 请求、响应和共享类型定义                            |
+| `core`        | 可在客户端和服务端复用的业务逻辑、Reducer、算法             |
+| `db`          | Prisma 模型、数据库访问、事务、RLS、租约               |
+| `adapter-kit` | Provider 抽象接口及通用协议                      |
+| `adapters`    | Provider 实现、Agent Engine、Tools、Computer |
+| `auth`        | 用户登录及 Session                           |
+| `memory`      | 记忆存储                                    |
+| `testkit`     | 测试工具、模拟器、评估框架                           |
+
+比如 Cron 计算放在 `core` 中，而 Routine 的数据库保存、Worker 执行放在服务端相关模块中。
+
+这样 Cron 规则也可以被前端复用。
+
+## **10.3 oRPC 究竟起什么作用？**
+
+你刚刚在其他对话里也问过 oRPC。
+
+Rakazo 使用：
+
+```
+Hono + oRPC + Zod
+```
+
+三者职责不同：
+
+| 技术   | 职责                 |
+| ---- | ------------------ |
+| Hono | HTTP Server、路由及中间件 |
+| oRPC | 类型安全的远程过程调用        |
+| Zod  | 请求输入、返回结果的 Schema  |
+
+它不是在每一个客户端分别维护 API DTO。
+
+### **以列出 Bots 为例**
+
+第一步：定义 Contract。
+
+源码：[packages/contracts/src/bots/bots-rpc.ts](https://github.com/elie222/rakazo/blob/74b5350a/packages/contracts/src/bots/bots-rpc.ts?utm_source=chatgpt.com#L81)
+
+实际 Contract：
+
+```
+list: oc.output(z.array(ListedBotSchema))
+```
+
+第二步：实现 API Handler。
+
+源码：[apps/api/src/routes/bots.ts](https://github.com/elie222/rakazo/blob/74b5350a/apps/api/src/routes/bots.ts?utm_source=chatgpt.com)
+
+```
+authed.bots.list
+```
+
+第三步：客户端调用。
+
+源码：[apps/web/src/lib/query/rpc.ts](https://github.com/elie222/rakazo/blob/74b5350a/apps/web/src/lib/query/rpc.ts?utm_source=chatgpt.com)
+
+客户端基于共享 Contract 构造类型安全的 RPC Client。
+
+### **完整时序图**
 
 ```mermaid
 sequenceDiagram
-    participant C as Client
-    participant H as Hono oRPC
-    participant M as Auth middleware
-    participant B as Bot handler
+    participant C as Web / App
+    participant R as oRPC Client
+    participant A as Hono API
+    participant M as Auth Middleware
+    participant B as Bots Handler
     participant D as Repository
-    C->>H: bots.list
-    H->>M: verify Session & Space
-    M->>B: authed handler
-    B->>D: query visible bots
-    D-->>B: results
-    B-->>C: typed output
+    C->>R: bots.list()
+    R->>A: HTTP RPC Request
+    A->>M: 校验 Session 和 Space
+    M->>B: 进入租户上下文
+    B->>D: 查询可访问 Bot
+    D-->>B: 数据库结果
+    B-->>A: DTO
+    A-->>R: Contract 定义的输出类型
+    R-->>C: 安全的 Bot 列表
 ```
 
-## 3. 跨业务调用的四种方式
+oRPC 对于所有客户端都是 TypeScript 的项目很方便。
 
-**直接共享公共领域函数**：Routine 用 core/routines/schedule.ts 计算时间。纯算法不需要创建 RPC 服务，更不需要消息队列。
+但对于你喜欢的 FastAPI 后端，没有必要为了模仿 Rakazo 而强行使用 TypeScript 后端。FastAPI 的 OpenAPI Schema 配合 TypeScript 客户端生成工具，可以实现类似的 Contract-First 开发体验。
 
-**依赖注入与组合根**：[`apps/api/src/router.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/apps/api/src/router.ts) 的 RouterDeps 和 createRouter(deps) 组装服务，createRouterContext 准备通用能力。HTTP 路由调用业务服务，业务服务可以共享 Repository 和 JobPublisher，而不自己创建 DB Pool 或 Provider。
+## **10.4 不同业务模块之间到底如何调用？**
 
-**抽象接口 / 依赖倒置**：[`packages/adapter-kit/src/background-jobs.ts`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/packages/adapter-kit/src/background-jobs.ts) 定义 JobPublisher，而 adapters 实现它。类似地 Sandbox Provider 隔离 Boat、Docker、Kubernetes 等实现。业务模块依赖能力，避免依赖具体厂商 API。
+以第六课为例：
 
-**异步工作与恢复**：Run 结束后记忆、文件备份、消息发送、历史压缩等可独立工作使用 keyed backup job。不是所有相互调用都要变成事件；能直接安全开始的工作应立即开始。
+```
+Routine
+  ├── 需要计算 Cron
+  ├── 需要写入数据库
+  ├── 需要创建 Run
+  ├── 需要安排后台 Job
+  └── 需要更新客户端状态
+```
 
-示例链：routines route → routines service → core schedule → prisma.routine.create → JobPublisher → wakeRoutine → Run engine。它跨了几个领域模块，却没有互相把 HTTP Router 当成公共服务接口。
+对应实际源码：
 
-## 4. 如何防止依赖腐化
+| 调用方                                                   | 被调用能力            |
+| ----------------------------------------------------- | ---------------- |
+| `apps/api/src/routes/routines.ts`                     | Routine API 入口   |
+| `apps/api/src/routines/routines.ts`                   | Routine 创建、转换及验证 |
+| `packages/core/src/routines/schedule.ts`              | Cron 计算          |
+| `packages/adapters/src/runs/assembly/run-routines.ts` | Run 创建及任务执行      |
+| `packages/adapter-kit/src/background-jobs.ts`         | JobPublisher 协议  |
+| `packages/adapters/src/runs/wakeups/wakeup.ts`        | JobPublisher 实现  |
 
-源码：[`scripts/checks/import-boundaries.test.mjs`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/scripts/checks/import-boundaries.test.mjs)、[`scripts/checks/import-boundaries.allowlist.json`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/scripts/checks/import-boundaries.allowlist.json)、[`AGENTS.md`](https://github.com/elie222/rakazo/blob/74b5350a1f6db16e5d8b495fa7d510e21c377929/AGENTS.md)。
+Rakazo 解决跨业务调用，主要依靠下面四种机制。
 
-实际仓库通过扫描导入路径冻结 Package 分层。contracts 等叶子包约束、core 对其他 Workspace 包的依赖约束、浏览器禁止引入服务端包等都自动检查；allowlist 冻结历史例外，避免继续增加。还存在 file-kind、文件规模、状态写入等检查。规则不只是一份 README。
+### **方法一：直接导入其他模块的公共函数**
 
-```bash
+例如 Routine 模块需要 Cron 计算，就从 `core` 中导入相关函数。
+
+这是正常的模块依赖，不一定需要 Event Bus。
+
+### **方法二：通过依赖注入共享服务**
+
+例如：
+
+```
+interface RouterDeps {
+  prisma: PrismaClient;
+  // 其他依赖
+}
+```
+
+然后由入口统一构造服务和路由：
+
+```
+createRouter(deps)
+```
+
+实际源码：[apps/api/src/router.ts](https://github.com/elie222/rakazo/blob/74b5350a/apps/api/src/router.ts?utm_source=chatgpt.com#L255)。
+
+它通过 `createRouterContext(deps)` 组装公共上下文，再组合各业务模块的路由。
+
+因此，Routine 模块可以使用 JobPublisher，而不需要自己初始化一套 Graphile Worker。
+
+### **方法三：通过抽象接口实现依赖倒置**
+
+例如：
+
+**Run Engine**
+
+Sandbox Provider Interface
+
+Boat
+
+Docker
+
+Kubernetes
+
+Run Engine 不必知道每个 Sandbox Provider 的 HTTP 请求细节。
+
+### **方法四：使用异步任务进行解耦**
+
+例如 Run 完成后，需要：
+
+- 记忆保存。
+- 文件保存。
+- 外部消息发送。
+- 历史压缩。
+
+其中能够独立恢复的异步工作，可以通过 JobPublisher 安排备用任务，而不是将所有逻辑堆在 Run Engine 中。
+
+但是 Rakazo 不会为了所有跨模块调用都使用消息队列。它的仓库约定甚至明确强调：应当尽可能在当前进程开始可立即执行的工作。
+
+## **10.5 如何防止大型项目出现循环依赖？**
+
+Rakazo 不只是靠开发人员自觉。
+
+它有一个实际的自动化架构检查：
+
+[scripts/checks/import-boundaries.test.mjs](https://github.com/elie222/rakazo/blob/74b5350a/scripts/checks/import-boundaries.test.mjs?utm_source=chatgpt.com)
+
+检查规则包括：
+
+- `contracts` 等叶子包不应依赖上层业务实现。
+- `core` 的内部 Workspace 依赖受到限制。
+- 浏览器代码不能随意引入服务端 Package。
+- 已存在的部分历史违规依赖通过 allowlist 管理，阻止新增违规。
+
+历史例外记录：
+
+[scripts/checks/import-boundaries.allowlist.json](https://github.com/elie222/rakazo/blob/74b5350a/scripts/checks/import-boundaries.allowlist.json?utm_source=chatgpt.com)
+
+这比单纯在团队 Wiki 中写目录结构规范有效得多。
+
+## **10.6 如果你使用 FastAPI + TypeScript，我建议如何组织？**
+
+考虑到你之前习惯按技术层划分目录，又担心按业务划分后跨业务调用困难，我建议采用混合结构。
+
+```
+my-agent-platform/
+├── apps/
+│   ├── api/
+│   │   └── app/
+│   │       ├── modules/
+│   │       │   ├── bots/
+│   │       │   │   ├── router.py
+│   │       │   │   ├── service.py
+│   │       │   │   ├── repository.py
+│   │       │   │   └── schemas.py
+│   │       │   ├── threads/
+│   │       │   ├── runs/
+│   │       │   ├── routines/
+│   │       │   ├── memory/
+│   │       │   └── integrations/
+│   │       ├── infrastructure/
+│   │       │   ├── database/
+│   │       │   ├── jobs/
+│   │       │   ├── storage/
+│   │       │   └── sandbox/
+│   │       └── main.py
+│   ├── worker/
+│   ├── web/
+│   └── mobile/
+├── packages/
+│   ├── agent_runtime/
+│   ├── agent_contracts/
+│   └── ts-api-client/
+└── infra/
+```
+
+其中：
+
+- Python 使用 `uv workspace` 管理共享后端包。
+- TypeScript 使用 pnpm workspace。
+- 可以使用 Turborepo 或其他统一任务编排工具管理整个 Monorepo。
+- 单个业务模块内部可以继续使用 Router、Service、Repository 分层。
+
+这样既能享受到按业务组织的优点，又保留你熟悉的按层开发方式。
+
+## **10.7 动手实验**
+
+在固定 commit 下运行：
+
+```
 node --test scripts/checks/import-boundaries.test.mjs
-pnpm checks
 ```
 
-## 5. 如果后端使用 Python + FastAPI
+然后选取一个简单业务，例如 `bots.list`，依次追踪：
 
-这是迁移建议，不是 Rakazo 原有源码。可以保留熟悉的 Router / Service / Repository 分层，但放置在各领域模块中：
+1. Contract 定义。
+2. API Router。
+3. 认证中间件。
+4. 业务逻辑。
+5. Repository。
+6. 客户端调用。
 
-```text
-agent-platform/
-  apps/
-    api/app/
-      modules/
-        bots/{router,service,repository,schemas}.py
-        runs/{router,service,repository,schemas}.py
-        routines/{router,service,repository,schemas}.py
-        threads/
-        memory/
-        integrations/
-      infrastructure/
-        database/
-        jobs/
-        sandbox/
-        storage/
-      main.py
-    worker/
-    web/
-    mobile/
-  packages/
-    agent_runtime/
-    agent_contracts/
-    ts_api_client/
-  infra/
-```
+最好自己实现一个小型 FastAPI 项目，采用相同的模块职责，然后增加 Routine 对 Run 模块的调用。
 
-Python 使用 uv workspace、前端用 pnpm workspace 可作为选择；FastAPI 的 OpenAPI + 生成 TypeScript Client 能提供类似的契约开发体验。PostgreSQL RLS、租约、幂等、任务合并、恢复不应因为换成 Python 而缺失。
-
-实验：为一个小项目实现 Bot 与 Routine 模块；Routine 调用 Run 服务公共接口，不依赖 Run Router。用自动测试约束导入方向，再通过接口注入不同 Sandbox Provider。
-
----
-
-[上一篇：第 9 课](/rakazo/09-multi-tenant-security.html) | [课程目录](/rakazo/) | [下一篇：第 11 课](/rakazo/11-production.html)
+**本课结论：目录结构本身不是关键，真正关键的是依赖方向、公共接口、业务边界以及自动化约束。**
