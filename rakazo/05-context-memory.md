@@ -1,5 +1,7 @@
 ---
 title: "第五课：Rakazo 上下文工程、历史压缩与长期记忆"
+layout: default
+permalink: /rakazo/05-context-memory.html
 ---
 
 # 第五课：Rakazo 上下文工程、历史压缩与长期记忆
@@ -406,17 +408,27 @@ const available = Math.floor(
 
 ### 5.2 动手调整模型上下文预算
 
-下面是原课程的 Context Budget 模拟器所用的教学假设数据，方便自己计算和比较。
+调整下列教学假设值，观察消息预算和剩余历史预算如何变化。单位为 Token。
 
-| 输入参数 | 默认示例（Token） |
-|---|---:|
-| Context Window | 128,000 |
-| System Prompt / 固定上下文 | 12,000 |
-| Tool Schemas | 24,000 |
-| 输出预留 | 16,000 |
-| 当前任务及工具结果 | 28,000 |
-| **消息预算** | **76,000** |
-| **剩余历史预算** | **48,000** |
+<form id="context-budget" class="rakazo-panel" data-rakazo-calculator="context-budget">
+  <div class="rakazo-grid rakazo-fields">
+    <label>Context Window<input type="number" name="capacity" min="0" value="128000" required></label>
+    <label>System Prompt / 固定上下文<input type="number" name="system" min="0" value="12000" required></label>
+    <label>Tool Schemas<input type="number" name="tools" min="0" value="24000" required></label>
+    <label>输出预留<input type="number" name="reserve" min="0" value="16000" required></label>
+    <label>当前任务及工具结果<input type="number" name="current" min="0" value="28000" required></label>
+  </div>
+  <div class="rakazo-grid rakazo-metrics">
+    <div class="rakazo-card rakazo-metric">
+      <strong id="context-available-label">消息预算</strong>
+      <output name="available" aria-labelledby="context-available-label">76,000</output>
+    </div>
+    <div class="rakazo-card rakazo-metric">
+      <strong id="context-history-label">剩余历史预算</strong>
+      <output name="history" aria-labelledby="context-history-label">48,000</output>
+    </div>
+  </div>
+</form>
 
 ```mermaid
 flowchart TD
@@ -708,6 +720,30 @@ const cursor = compactedCount
 ```
 
 这里假设消息从 seq=0 开始，后台压缩任务均已及时完成。
+
+<form id="compaction" class="rakazo-panel" data-rakazo-calculator="compaction">
+  <div class="rakazo-fields">
+    <label>累计消息数量 / nextMessageSeq<input type="number" name="messages" min="0" value="100" required></label>
+  </div>
+  <div class="rakazo-grid rakazo-metrics">
+    <div class="rakazo-card rakazo-metric">
+      <strong id="compacted-label">已纳入摘要</strong>
+      <output name="compacted" aria-labelledby="compacted-label">50</output>
+    </div>
+    <div class="rakazo-card rakazo-metric">
+      <strong id="remaining-label">未压缩尾部消息</strong>
+      <output name="remaining" aria-labelledby="remaining-label">50</output>
+    </div>
+    <div class="rakazo-card rakazo-metric">
+      <strong id="compaction-cursor-label">historyCompactedUpToSeq</strong>
+      <output name="cursor" aria-labelledby="compaction-cursor-label">49</output>
+    </div>
+    <div class="rakazo-card rakazo-metric">
+      <strong id="compaction-batches-label">累计成功压缩批次</strong>
+      <output name="batches" aria-labelledby="compaction-batches-label">1</output>
+    </div>
+  </div>
+</form>
 
 | 累计消息数量 / nextMessageSeq | 已纳入摘要 | 未压缩尾部消息 | historyCompactedUpToSeq | 累计成功压缩批次 |
 |---:|---:|---:|---:|---:|
@@ -1976,4 +2012,4 @@ class MemoryStore(Protocol):
 
 这也是通用聊天机器人与真正的长期工作型 Agent 之间一个很重要的区别。
 
-> **本课说明：**本课内容基于前文对固定 commit `74b5350a` 的实际源码、数据库模型、官方文档和现有测试文件的分析。为方便学习，部分源码和时序图进行了简化，模拟示例使用教学数据。课程中的交互式组件已转换为适合 Markdown 博客阅读的图表、公式、示例表格和参考答案。课程实验尚未实际运行仓库测试或调用真实模型，因此实验部分是供你在本地验证的预期行为。
+> **本课说明：**本课内容基于前文对固定 commit `74b5350a` 的实际源码、数据库模型、官方文档和现有测试文件的分析。为方便学习，部分源码和时序图进行了简化，模拟示例使用教学数据。课程实验尚未实际运行仓库测试或调用真实模型，因此实验部分是供你在本地验证的预期行为。

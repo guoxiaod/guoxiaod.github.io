@@ -523,6 +523,7 @@ flowchart TD
 | 6 | suspended | archived | sbx_demo_001 | rev_002 | Boat 归档完成，Computer 已休眠 |
 | 7 | booting | resuming | sbx_demo_001 | rev_002 | 新任务到来，调用 resume 复用原实例 |
 | 8 | running | ready | sbx_demo_001 | rev_002 | 同一台逻辑 Computer 恢复运行 |
+{: .rakazo-step-table data-rakazo-steps="Boat 沙箱生命周期"}
 
 在上面的所有阶段，Computer ID 都是 `computer_001`。
 

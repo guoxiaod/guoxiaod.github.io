@@ -596,6 +596,7 @@ Worker-B 在事务中保存结果，Run 进入 completed，清除租约。
 | B 接管 | Worker-B | 2 | running | interrupted | running |
 | A 恢复并尝试写入 | Worker-B | 2 | running | interrupted | running |
 | B 完成 | null | 2 | completed | interrupted | completed |
+{: .rakazo-step-table data-rakazo-steps="Run 执行权转移"}
 
 ```mermaid
 sequenceDiagram
@@ -1168,7 +1169,7 @@ pnpm exec vitest run packages/adapters/src/runs/wakeups/run-wakeup.test.ts
 - B. clientNonce 与发送回执查询。
 - C. 依靠 Sandbox 锁。
 
-<details>
+<details markdown="1">
 <summary>查看答案与解析</summary>
 
 **答案：B。**
@@ -1185,7 +1186,7 @@ pnpm exec vitest run packages/adapters/src/runs/wakeups/run-wakeup.test.ts
 - B. 独立用户沙箱。
 - C. 必须等待 Graphile Worker。
 
-<details>
+<details markdown="1">
 <summary>查看答案与解析</summary>
 
 **答案：A。**
@@ -1202,7 +1203,7 @@ RunStarter 在产生任务的进程中异步启动，必要时再移交。
 - B. taskId。
 - C. leaseFence。
 
-<details>
+<details markdown="1">
 <summary>查看答案与解析</summary>
 
 **答案：C。**
@@ -1219,7 +1220,7 @@ RunStarter 在产生任务的进程中异步启动，必要时再移交。
 - B. 可以继续执行。
 - C. 一定重新创建。
 
-<details>
+<details markdown="1">
 <summary>查看答案与解析</summary>
 
 **答案：B。**
@@ -1235,7 +1236,7 @@ Run 独立于发送请求和客户端订阅，关闭客户端不等同于取消�
 - A. 是。
 - B. 否。
 
-<details>
+<details markdown="1">
 <summary>查看答案与解析</summary>
 
 **答案：B。**

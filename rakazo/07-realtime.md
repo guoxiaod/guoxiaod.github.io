@@ -17,45 +17,19 @@ permalink: /rakazo/07-realtime.html
 
 我这次将第七至第十一课一起生成，不再需要你逐课发送指令。继续使用之前固定的 [Rakazo commit 74b5350a](https://github.com/elie222/rakazo/tree/74b5350a1f6db16e5d8b495fa7d510e21c377929?utm_source=chatgpt.com)。
 
-# **Rakazo 完整学习课程**
+**课程进度：已学习 6 / 11 课**
 
-## **课程进度**
-
-# **6 / 11**
-
-第1课：项目整体架构
-
-已学习
-
-第2课：用户消息与 Run Engine
-
-已学习
-
-第3课：Pi Agent Loop 与 Tool Calling
-
-已学习
-
-第4课：Sandbox 生命周期与文件持久化
-
-已学习
-
-第5课：上下文工程、记忆与压缩
-
-已学习
-
-第6课：Routine 定时任务与后台调度
-
-已学习
-
-第7课：事件驱动与实时消息同步
-
-第8课：MCP、Skills、工具扩展与审批
-
-第9课：多租户、权限与数据隔离
-
-第10课：Monorepo、oRPC 与业务模块设计
-
-第11课：生产部署、可观测性与综合实践
+1. 项目整体架构
+2. 用户消息与 Run Engine
+3. Pi Agent Loop 与 Tool Calling
+4. Sandbox 生命周期与文件持久化
+5. 上下文工程、记忆与压缩
+6. Routine 定时任务与后台调度
+7. 事件驱动与实时消息同步
+8. MCP、Skills、工具扩展与审批
+9. 多租户、权限与数据隔离
+10. Monorepo、oRPC 与业务模块设计
+11. 生产部署、可观测性与综合实践
 
 剩余课程预计需要 8—10 小时深入学习。特别是第九、十、十一课，对于你自己使用 FastAPI、TypeScript、PostgreSQL 和 k3s 开发多租户 Agent 平台，会有很大的参考价值。
 
@@ -140,35 +114,13 @@ Event 可以推动客户端状态更新，但不是每一个 Event 都会产生�
 
 假设 Agent 在执行过程中产生如下事件：
 
-101
-
-**run.started**
-
-任务开始
-
-102
-
-**agent.tool.called**
-
-调用工具
-
-103
-
-**thread.progress**
-
-更新执行进度
-
-104
-
-**thread.message.created**
-
-生成回复
-
-105
-
-**run.completed**
-
-执行完成
+| Seq | 事件 | 含义 |
+| ---: | --- | --- |
+| 101 | `run.started` | 任务开始 |
+| 102 | `agent.tool.called` | 调用工具 |
+| 103 | `thread.progress` | 更新执行进度 |
+| 104 | `thread.message.created` | 生成回复 |
+| 105 | `run.completed` | 执行完成 |
 
 这些是示意事件序列。
 
@@ -341,35 +293,37 @@ sequenceDiagram
 
 ## **7.9 动手实验：模拟断线恢复**
 
-## **事件同步模拟器**
+### 事件同步模拟器
 
-客户端在线
-
-Cursor = 102
-
-**服务端事件库**
-
-Seq 101
-
-run.started
-
-Seq 102
-
-agent.tool.called
-
-**客户端**
-
-Seq 101
-
-run.started
-
-Seq 102
-
-agent.tool.called
-
-
-
-断开客户端并继续执行任务
+<div id="event-sync" class="rakazo-panel">
+  <p role="status"><strong class="rakazo-state" data-status>客户端在线</strong> · Cursor = <code data-cursor>102</code></p>
+  <div class="rakazo-grid">
+    <div class="rakazo-card">
+      <strong>服务端事件库</strong>
+      <ul>
+        <li>Seq 101 · <code>run.started</code></li>
+        <li>Seq 102 · <code>agent.tool.called</code></li>
+        <li data-visible-stage="1" hidden>Seq 103 · <code>thread.progress</code></li>
+        <li data-visible-stage="1" hidden>Seq 104 · <code>thread.message.created</code></li>
+        <li data-visible-stage="1" hidden>Seq 105 · <code>run.completed</code></li>
+      </ul>
+    </div>
+    <div class="rakazo-card">
+      <strong>客户端</strong>
+      <ul>
+        <li>Seq 101 · <code>run.started</code></li>
+        <li>Seq 102 · <code>agent.tool.called</code></li>
+        <li data-visible-stage="2" hidden>Seq 103 · <code>thread.progress</code></li>
+        <li data-visible-stage="2" hidden>Seq 104 · <code>thread.message.created</code></li>
+        <li data-visible-stage="2" hidden>Seq 105 · <code>run.completed</code></li>
+      </ul>
+    </div>
+  </div>
+  <div class="rakazo-controls">
+    <button type="button" data-next>断开客户端并继续执行任务</button>
+    <button type="button" data-reset disabled>重置</button>
+  </div>
+</div>
 
 真实环境中，可以让 Agent 执行一分钟以上的任务，然后断开浏览器网络，等待任务完成再恢复网络。
 

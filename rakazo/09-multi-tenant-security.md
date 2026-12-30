@@ -151,41 +151,45 @@ app.rls_bypass_key
 
 最终由 PostgreSQL RLS Policy 决定哪些行允许被读取或者修改。
 
-### **RLS 工作原理模拟**
+### RLS 工作原理模拟
 
-## **租户数据隔离模拟器**
-
-Space ASpace B
-
-应用执行查询
-
-`SELECT * FROM runs`
-
-数据库内部的有效数据访问范围
-
-Run 001 · Space A
-
-生成日报
-
-可见
-
-Run 002 · Space B
-
-当前租户不可读取
-
-过滤
-
-Run 003 · Space A
-
-检查网站
-
-可见
-
-Run 004 · Space B
-
-当前租户不可读取
-
-过滤
+<div id="tenant-isolation" class="rakazo-panel">
+  <fieldset class="rakazo-tenant-scope">
+    <legend>租户数据隔离模拟器 · 当前 Space</legend>
+    <div class="rakazo-controls">
+      <label><input type="radio" name="tenant-space" value="A" checked> Space A</label>
+      <label><input type="radio" name="tenant-space" value="B"> Space B</label>
+    </div>
+  </fieldset>
+  <p>应用执行查询 <code>SELECT * FROM runs</code></p>
+  <p>数据库内部的有效数据访问范围</p>
+  <div class="rakazo-grid">
+    <div class="rakazo-card" data-space="A">
+      <strong>Run 001 · Space A</strong>
+      <p data-run-label>生成日报</p>
+      <p data-run-private hidden>当前租户不可读取</p>
+      <strong data-run-status>可见</strong>
+    </div>
+    <div class="rakazo-card" data-space="B">
+      <strong>Run 002 · Space B</strong>
+      <p data-run-label hidden>Space B 的任务</p>
+      <p data-run-private>当前租户不可读取</p>
+      <strong data-run-status>过滤</strong>
+    </div>
+    <div class="rakazo-card" data-space="A">
+      <strong>Run 003 · Space A</strong>
+      <p data-run-label>检查网站</p>
+      <p data-run-private hidden>当前租户不可读取</p>
+      <strong data-run-status>可见</strong>
+    </div>
+    <div class="rakazo-card" data-space="B">
+      <strong>Run 004 · Space B</strong>
+      <p data-run-label hidden>Space B 的任务</p>
+      <p data-run-private>当前租户不可读取</p>
+      <strong data-run-status>过滤</strong>
+    </div>
+  </div>
+</div>
 
 这是对 Space 级别 RLS 的简化示意，实际源码还有用户所有权、组织资源和特殊权限等判定。
 

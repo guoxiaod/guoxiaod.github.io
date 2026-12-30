@@ -1,3 +1,9 @@
+---
+title: "Rakazo 源码学习 · 第六课：Routine 定时任务与后台执行系统"
+layout: default
+permalink: /rakazo/06-routine.html
+---
+
 # Rakazo 源码学习 · 第六课：Routine 定时任务与后台执行系统
 
 - 学习版本：[Rakazo commit 74b5350a](https://github.com/elie222/rakazo/tree/74b5350a1f6db16e5d8b495fa7d510e21c377929)
@@ -623,6 +629,7 @@ sequenceDiagram
 | 初始 | 09:00 | 等待认领 | 等待认领 | 0 |
 | A 成功 | 10:00 | updated.count = 1，创建 Run A | 等待认领 | 1 |
 | B 尝试 | 10:00 | 已完成认领 | updated.count = 0，退出 | 1 |
+{: .rakazo-step-table data-rakazo-steps="并发认领 Routine"}
 
 这种基于数据库旧值条件进行更新的方式，可以理解为 Compare-And-Set（CAS）。
 

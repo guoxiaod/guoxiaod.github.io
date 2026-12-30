@@ -16,31 +16,33 @@ permalink: /rakazo/11-production.html
 
 ## **11.1 生产部署架构**
 
-**Web / Desktop / Mobile**
-
-HTTPS Edge / Ingress
-
-Web Server / Proxy
-
-**API Deployment**
-
-**Worker Deployment**
-
-PostgreSQL
-
-数据、Jobs、Leases、Notify
-
-Object Storage
-
-文件、Artifacts、工作环境
-
-API 和 Worker 共同访问的外部提供者
-
-Model API
-
-Boat Sandbox
-
-MCP Server
+<div class="rakazo-panel rakazo-topology">
+  <div class="rakazo-card">
+    <strong>Web / Desktop / Mobile</strong>
+    <p>HTTPS Edge / Ingress → Web Server / Proxy</p>
+  </div>
+  <p class="rakazo-connector" aria-hidden="true">↓</p>
+  <div class="rakazo-grid">
+    <div class="rakazo-card"><strong>API Deployment</strong></div>
+    <div class="rakazo-card"><strong>Worker Deployment</strong></div>
+  </div>
+  <p class="rakazo-connector">API 和 Worker 共享存储，并共同访问外部提供者</p>
+  <div class="rakazo-grid">
+    <div class="rakazo-card">
+      <strong>PostgreSQL</strong>
+      <p>数据、Jobs、Leases、Notify</p>
+    </div>
+    <div class="rakazo-card">
+      <strong>Object Storage</strong>
+      <p>文件、Artifacts、工作环境</p>
+    </div>
+  </div>
+  <div class="rakazo-grid">
+    <div class="rakazo-card"><strong>Model API</strong></div>
+    <div class="rakazo-card"><strong>Boat Sandbox</strong></div>
+    <div class="rakazo-card"><strong>MCP Server</strong></div>
+  </div>
+</div>
 
 架构的重要特点是：
 
@@ -134,49 +136,28 @@ Rakazo 的日志和监控文档：
 
 [docs/self-host-observability.md](https://github.com/elie222/rakazo/blob/74b5350a/docs/self-host-observability.md?utm_source=chatgpt.com)
 
-假设用户发了一条消息，15 秒后 Agent 才开始显示结果。
+假设从用户发送消息到 Agent 保存最终结果共耗时 15 秒。
 
 我们需要将耗时拆开。
 
-## **一次 Agent Run 的延迟拆解**
+### 一次 Agent Run 的延迟拆解
 
 以下时间仅为用于性能分析的模拟值，不是 Rakazo 实测结果。
 
-API及认证
-
-0.3s
-
-Run认领
-
-0.2s
-
-准备上下文
-
-1.2s
-
-第一次模型响应
-
-2.8s
-
-沙箱启动
-
-5.5s
-
-工具执行
-
-2.2s
-
-最终模型响应
-
-2.4s
-
-结果持久化
-
-0.4s
-
-总计
-
-# **15.0 秒**
+<figure id="run-latency" class="rakazo-panel">
+  <figcaption class="rakazo-caption">各阶段耗时，条形长度以最长阶段 5.5 秒为基准。</figcaption>
+  <div class="rakazo-chart">
+    <label><span>API 及认证</span><meter max="5.5" value="0.3"></meter><span>0.3 秒</span></label>
+    <label><span>Run 认领</span><meter max="5.5" value="0.2"></meter><span>0.2 秒</span></label>
+    <label><span>准备上下文</span><meter max="5.5" value="1.2"></meter><span>1.2 秒</span></label>
+    <label><span>第一次模型响应</span><meter max="5.5" value="2.8"></meter><span>2.8 秒</span></label>
+    <label class="rakazo-highlight"><span>沙箱启动</span><meter max="5.5" value="5.5"></meter><span>5.5 秒</span></label>
+    <label><span>工具执行</span><meter max="5.5" value="2.2"></meter><span>2.2 秒</span></label>
+    <label><span>最终模型响应</span><meter max="5.5" value="2.4"></meter><span>2.4 秒</span></label>
+    <label><span>结果持久化</span><meter max="5.5" value="0.4"></meter><span>0.4 秒</span></label>
+  </div>
+  <p class="rakazo-total"><span>总计</span><strong>15.0 秒</strong></p>
+</figure>
 
 实际源码和日志中，有对应的观测事件：
 
@@ -196,43 +177,38 @@ Run认领
 
 为了进一步理解按需启动的意义，可以用下面的简化计算器估算总计算时间。
 
-## **Agent 沙箱计算量估算器**
+### Agent 沙箱计算量估算器
 
 假设每月 30 天，用户全天独占沙箱作为对照。
 
-用户数量
-
-10,000
-
-每用户每天执行次数
-
-2
-
-使用沙箱的任务比例
-
-40%
-
-每次沙箱运行时长（含空闲）
-
-3 分钟
-
-全天保持运行
-
-## **7,200,000**
-
-沙箱小时/月
-
-按需启动
-
-## **12,000**
-
-沙箱小时/月
-
-全天运行按需运行
-
-计算时间减少
-
-# **99.83%**
+<form id="sandbox-cost" class="rakazo-panel" data-rakazo-calculator="sandbox-cost">
+  <div class="rakazo-grid rakazo-fields">
+    <label>用户数量<input type="number" name="users" min="0" value="10000" required></label>
+    <label>每用户每天执行次数<input type="number" name="runs" min="0" step="any" value="2" required></label>
+    <label>使用沙箱的任务比例（%）<input type="number" name="share" min="0" max="100" step="any" value="40" required></label>
+    <label>每次沙箱运行时长（分钟，含空闲）<input type="number" name="minutes" min="0" step="any" value="3" required></label>
+  </div>
+  <div class="rakazo-grid rakazo-metrics">
+    <div class="rakazo-card rakazo-metric">
+      <strong id="sandbox-always-label">全天保持运行</strong>
+      <output name="always" aria-labelledby="sandbox-always-label">7,200,000</output>
+      <span class="rakazo-caption">沙箱小时/月</span>
+    </div>
+    <div class="rakazo-card rakazo-metric">
+      <strong id="sandbox-demand-label">按需启动</strong>
+      <output name="onDemand" aria-labelledby="sandbox-demand-label">12,000</output>
+      <span class="rakazo-caption">沙箱小时/月</span>
+    </div>
+    <div class="rakazo-card rakazo-metric">
+      <strong id="sandbox-reduction-label">计算时间减少</strong>
+      <output name="reduction" aria-labelledby="sandbox-reduction-label">99.83%</output>
+    </div>
+  </div>
+  <div class="rakazo-chart rakazo-metrics" aria-label="每月沙箱小时对比">
+    <label><span>全天运行</span><meter max="100" value="100" data-result="alwaysBar"></meter></label>
+    <label class="rakazo-highlight"><span>按需运行</span><meter max="100" value="0.1667" data-result="onDemandBar"></meter></label>
+  </div>
+</form>
 
 这只是理论计算量对比，不是 Boat 实际账单，也没有计入模型调用、存储、启动费、最低计费时间、并发复用和服务端常驻进程成本。
 
@@ -244,17 +220,20 @@ Run认领
 
 至少需要考虑三部分：
 
-**数据库**
-
-用户、消息、任务和配置
-
-**文件存储**
-
-Artifacts 和沙箱工作环境
-
-**加密密钥**
-
-恢复凭证及加密内容
+<div class="rakazo-grid">
+  <div class="rakazo-card rakazo-backup-card">
+    <h4>数据库</h4>
+    <p>用户、消息、任务和配置</p>
+  </div>
+  <div class="rakazo-card rakazo-backup-card">
+    <h4>文件存储</h4>
+    <p>Artifacts 和沙箱工作环境</p>
+  </div>
+  <div class="rakazo-card rakazo-backup-card">
+    <h4>加密密钥</h4>
+    <p>恢复凭证及加密内容</p>
+  </div>
+</div>
 
 只备份 PostgreSQL 是不完整的。
 
@@ -264,31 +243,26 @@ Artifacts 和沙箱工作环境
 
 ## **11.9 最终综合实验：部署一个完整的测试环境**
 
-## **毕业实战检查清单**
+### 毕业实战检查清单
 
-0/10
+<div id="graduation-checklist" class="rakazo-panel">
+  <p><strong>完成进度</strong> <output>0/10</output></p>
+  <progress aria-label="毕业实战检查清单完成进度" max="10" value="0"></progress>
+  <ul class="rakazo-checklist">
+    <li><label><input type="checkbox"> 在固定 commit 下启动 Rakazo 测试环境</label></li>
+    <li><label><input type="checkbox"> 创建两个独立 Space 并验证权限</label></li>
+    <li><label><input type="checkbox"> 配置模型 Provider 和 Sandbox Provider</label></li>
+    <li><label><input type="checkbox"> 验证普通聊天及 Tool Calling</label></li>
+    <li><label><input type="checkbox"> 创建每分钟运行的 Routine</label></li>
+    <li><label><input type="checkbox"> 配置并调用一个测试 MCP Server</label></li>
+    <li><label><input type="checkbox"> 关闭聊天客户端后观察 Run 是否继续</label></li>
+    <li><label><input type="checkbox"> 停止 Worker 后验证任务恢复机制</label></li>
+    <li><label><input type="checkbox"> 观察沙箱启动与空闲休眠</label></li>
+    <li><label><input type="checkbox"> 备份数据库、文件和密钥并做恢复演练</label></li>
+  </ul>
+</div>
 
-在固定 commit 下启动 Rakazo 测试环境
-
-创建两个独立 Space 并验证权限
-
-配置模型 Provider 和 Sandbox Provider
-
-验证普通聊天及 Tool Calling
-
-创建每分钟运行的 Routine
-
-配置并调用一个测试 MCP Server
-
-关闭聊天客户端后观察 Run 是否继续
-
-停止 Worker 后验证任务恢复机制
-
-观察沙箱启动与空闲休眠
-
-备份数据库、文件和密钥并做恢复演练
-
-# **全部课程最终总结**
+## 全部课程最终总结
 
 学习完这 11 课之后，你应该能够从下面这张整体流程图理解 Rakazo 的核心架构。
 
