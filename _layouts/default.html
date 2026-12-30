@@ -63,10 +63,21 @@
     {% assign rakazo_prefix = page.url | slice: 0, 8 %}
     {% if rakazo_prefix == '/rakazo/' %}
     <style>
+      /* Give course pages room for source snippets, tables and diagrams. */
+      #header_wrap > .inner,
+      #main_content_wrap > .inner,
+      #footer_wrap > .inner {
+        box-sizing: border-box;
+        width: 100%;
+        max-width: 1280px;
+        padding-left: clamp(16px, 2.5vw, 32px);
+        padding-right: clamp(16px, 2.5vw, 32px);
+      }
       #main_content .rakazo-mermaid-diagram {
+        box-sizing: border-box;
+        max-width: 100%;
         margin: 1.25rem 0;
-        padding: 1rem;
-        overflow-x: auto;
+        padding: clamp(8px, 1.25vw, 16px);
         background: #fff;
         border: 1px solid #ddd;
         border-radius: 6px;
@@ -74,7 +85,7 @@
       #main_content .rakazo-mermaid-diagram > svg {
         display: block;
         height: auto;
-        max-width: none !important;
+        max-width: 100% !important;
         margin: 0 auto;
       }
     </style>
@@ -109,7 +120,7 @@
               diagram.className = 'rakazo-mermaid-diagram';
               diagram.innerHTML = svg;
 
-              // Keep wide diagrams readable on phones via horizontal scrolling.
+              // Preserve intrinsic size on desktop; CSS scales diagrams to fit smaller screens.
               const image = diagram.querySelector('svg');
               if (image && image.viewBox.baseVal.width > 0) {
                 image.style.width = Math.ceil(image.viewBox.baseVal.width) + 'px';
