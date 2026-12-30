@@ -53,31 +53,20 @@ Rakazo 并不是纯粹按技术层组织，也不是将每一个业务变成微�
 
 **Monorepo + Modular Monolith + 按业务组织的模块 + Provider/Adapter 架构。**
 
-应用入口层
-
-Web / App
-
-API
-
-Worker
-
-共享业务包和服务端能力
-
-core
-
-db
-
-adapters
-
-auth
-
-memory
-
-adapter-kit
-
-**contracts**
-
-API 输入输出、Zod Schema、共享协议
+<div class="rakazo-panel rakazo-topology">
+  <div class="rakazo-card">
+    <strong>应用入口层</strong>
+    <p>Web / App · API · Worker</p>
+  </div>
+  <div class="rakazo-card">
+    <strong>共享业务包和服务端能力</strong>
+    <p><code>core</code> · <code>db</code> · <code>adapters</code> · <code>auth</code> · <code>memory</code> · <code>adapter-kit</code></p>
+  </div>
+  <div class="rakazo-card">
+    <strong>contracts</strong>
+    <p>API 输入输出、Zod Schema、共享协议</p>
+  </div>
+</div>
 
 上图说明职责层次，不代表每个包之间都允许直接依赖。
 
@@ -228,15 +217,13 @@ createRouter(deps)
 
 例如：
 
-**Run Engine**
-
-Sandbox Provider Interface
-
-Boat
-
-Docker
-
-Kubernetes
+```mermaid
+flowchart TD
+    R["Run Engine"] --> P["Sandbox Provider Interface"]
+    P --> B["Boat"]
+    P --> D["Docker"]
+    P --> K["Kubernetes"]
+```
 
 Run Engine 不必知道每个 Sandbox Provider 的 HTTP 请求细节。
 

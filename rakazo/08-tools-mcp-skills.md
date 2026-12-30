@@ -293,13 +293,16 @@ LLM 生成脚本
 LLM 接收汇总结果
 ```
 
-**直接工具调用**
-
-模型逐步决定下一次调用
-
-**Code Mode**
-
-由脚本处理多次工具调用
+<div class="rakazo-grid">
+  <div class="rakazo-card">
+    <strong>直接工具调用</strong>
+    <p>模型逐步决定下一次调用</p>
+  </div>
+  <div class="rakazo-card">
+    <strong>Code Mode</strong>
+    <p>由脚本处理多次工具调用</p>
+  </div>
+</div>
 
 对于满足条件的周期 Routine，Rakazo 甚至可以缓存成功的脚本，在后续执行周期中复用脚本，但使用当前的数据、权限和工具配置。
 

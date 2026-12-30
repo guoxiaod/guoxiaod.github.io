@@ -25,25 +25,25 @@ permalink: /rakazo/09-multi-tenant-security.html
 
 Rakazo 使用 Organization 和 Space 两层结构。
 
-Organization
-
-组织、成员与管理策略
-
-**研发团队 Space**
-
-编码 Bot
-
-测试 Bot
-
-独立聊天、任务、文件和记忆
-
-**营销团队 Space**
-
-SEO Bot
-
-内容 Bot
-
-独立聊天、任务、文件和记忆
+<div class="rakazo-panel rakazo-topology">
+  <div class="rakazo-card">
+    <strong>Organization</strong>
+    <p>组织、成员与管理策略</p>
+  </div>
+  <p class="rakazo-connector">组织下的独立工作空间</p>
+  <div class="rakazo-grid">
+    <div class="rakazo-card">
+      <strong>研发团队 Space</strong>
+      <p>编码 Bot · 测试 Bot</p>
+      <p>独立聊天、任务、文件和记忆</p>
+    </div>
+    <div class="rakazo-card">
+      <strong>营销团队 Space</strong>
+      <p>SEO Bot · 内容 Bot</p>
+      <p>独立聊天、任务、文件和记忆</p>
+    </div>
+  </div>
+</div>
 
 主要数据库表：
 
@@ -274,23 +274,14 @@ Computer 执行租约
 
 Rakazo 的内容静态加密采用 Envelope Encryption（信封加密）。
 
-Master Key
-
-环境变量或外部密钥提供者
-
-加密包裹
-
-Space A Data Key
-
-Space B Data Key
-
-AES-256-GCM
-
-聊天内容
-
-事件内容
-
-文件内容
+```mermaid
+flowchart TD
+    K["Master Key<br/>环境变量或外部密钥提供者"]
+    K -->|加密包裹| A["Space A Data Key"]
+    K -->|加密包裹| B["Space B Data Key"]
+    A -->|AES-256-GCM| CA["Space A 的聊天、事件和文件内容"]
+    B -->|AES-256-GCM| CB["Space B 的聊天、事件和文件内容"]
+```
 
 当内容加密功能启用后，一些重要字段例如 `messages.blocks`、`events.payload` 等会以密文保存。
 
@@ -327,4 +318,4 @@ pnpm exec vitest run \
 
 需要准备仓库要求的 PostgreSQL 测试环境。
 
-**本课结论：多租户安全不是单纯在 SQL 里面增加一个&#x20;**`spaceId`**&#x20;条件，而是身份、资源权限、数据库策略、凭证管理和计算环境的组合。**
+**本课结论：多租户安全需要组合身份、资源权限、带 `spaceId` 的数据库策略、凭证管理和计算环境隔离。**
